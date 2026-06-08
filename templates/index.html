@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>NL2SQL – Natural Language to SQL</title>
+  <style>
+    /* ── Reset & Base ─────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background: linear-gradient(135deg, #0f0c29, #302b63, #24243e);
+      min-height: 100vh;
+      color: #fff;
+    }
+
+    /* ── Layout ───────────────────────────────────── */
+    .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+
+    /* ── Header ───────────────────────────────────── */
+    .header { text-align: center; padding: 30px 0; }
+    .header h1 {
+      font-size: 2.5em;
+      background: linear-gradient(90deg, #00d2ff, #3a7bd5);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      margin-bottom: 8px;
+    }
+    .header p { color: #aaa; font-size: 1.1em; }
+
+    /* ── Card ─────────────────────────────────────── */
+    .card {
+      background: rgba(255,255,255,.06);
+      border: 1px solid rgba(255,255,255,.1);
+      border-radius: 14px;
+      padding: 24px;
+      backdrop-filter: blur(10px);
+      margin-bottom: 20px;
+    }
+    .card h3 { color: #00d2ff; margin-bottom: 14px; font-size: 1em; }
+
+    /* ── Input bar ────────────────────────────────── */
+    .input-group { display: flex; gap: 12px; flex-wrap: wrap; }
+    .input-group input {
+      flex: 1;
+      min-width: 200px;
+      padding: 14px 18px;
+      border: 2px solid rgba(255,255,255,.12);
+      border-radius: 10px;
+      background: rgba(0,0,0,.35);
+      color: #fff;
+      font-size: 15px;
+      transition: border-color .3s;
+    }
+    .input-group input:focus { outline: none; border-color: #3a7bd5; }
+
+    /* ── Buttons ──────────────────────────────────── */
+    .btn {
+      padding: 14px 26px;
+      border: none;
+      border-radius: 10px;
+      cursor: pointer;
+      font-size: 15px;
+      font-weight: 600;
+      transition: transform .2s, box-shadow .2s;
+    }
+    .btn:hover { transform: translateY(-2px); box-shadow: 0 6px 18px rgba(0,0,0,.35); }
+    .btn-primary { background: linear-gradient(135deg,#3a7bd5,#00d2ff); color:#fff; }
+    .btn-success { background: linear-gradient(135deg,#11998e,#38ef7d); color:#fff; }
+
+    /* ── Pipeline steps ───────────────────────────── */
+    .pipeline { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+    .step {
+      padding: 5px 12px;
+      border-radius: 6px;
+      font-size: 12px;
+      background: rgba(255,255,255,.06);
+      border: 1px solid rgba(255,255,255,.1);
+      transition: all .3s;
+    }
+    .step.done { background: rgba(56,239,125,.18); border-color: #38ef7d; }
+
+    /* ── Results grid ─────────────────────────────── */
+    .results-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+    }
+    .full { grid-column: 1 / -1; }
+
+    /* ── SQL output ───────────────────────────────── */
+    .sql-box {
+      background: rgba(0,0,0,.45);
+      border-left: 3px solid #3a7bd5;
+      border-radius: 8px;
+      padding: 18px;
+      font-family: 'Courier New', monospace;
+      font-size: 14px;
+      color: #38ef7d;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+
+    /* ── Info rows ────────────────────────────────── */
+    .info-row { margin: 6px 0; font-size: 14px; }
+    .info-row strong { color: #00d2ff; margin-right: 6px; }
+
+    /* ── Confidence bar ───────────────────────────── */
+    .bar-wrap {
+      height: 6px;
+      background: rgba(255,255,255,.1);
+      border-radius: 3px;
+      margin-top: 6px;
+      overflow: hidden;
+    }
+    .bar-fill {
+      height: 100%;
+      background: linear-gradient(90deg,#38ef7d,#3a7bd5);
+      border-radius: 3px;
+      transition: width .5s ease;
+    }
+
+    /* ── Data table ───────────────────────────────── */
+    .tbl-wrap { overflow-x: auto; margin-top: 10px; }
+    .data-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .data-table th {
+      background: rgba(58,123,213,.3);
+      padding: 10px 12px;
+      text-align: left;
+      border-bottom: 2px solid #3a7bd5;
+    }
+    .data-table td { padding: 9px 12px; border-bottom: 1px solid rgba(255,255,255,.05); }
+    .data-table tr:hover td { background: rgba(255,255,255,.03); }
+
+    /* ── Example chips ────────────────────────────── */
+    .chips { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+    .chip {
+      padding: 7px 15px;
+      background: rgba(255,255,255,.07);
+      border: 1px solid rgba(255,255,255,.12);
+      border-radius: 20px;
+      cursor: pointer;
+      font-size: 13px;
+      transition: background .3s, border-color .3s;
+    }
+    .chip:hover { background: rgba(58,123,213,.3); border-color: #3a7bd5; }
+
+    /* ── Spinner ──────────────────────────────────── */
+    .loader { display: none; text-align: center; padding: 24px; }
+    .spinner {
+      width: 40px; height: 40px;
+      border: 3px solid rgba(255,255,255,.12);
+      border-top-color: #3a7bd5;
+      border-radius: 50%;
+      animation: spin 1s linear infinite;
+      margin: 0 auto 10px;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── Warnings ─────────────────────────────────── */
+    .warn { color: #ffaa00; font-size: 13px; margin-top: 6px; }
+
+    /* ── Responsive ───────────────────────────────── */
+    @media (max-width: 768px) {
+      .results-grid { grid-template-columns: 1fr; }
+      .input-group  { flex-direction: column; }
+    }
+  </style>
+</head>
+<body>
+
+<div class="container">
+
+  <!-- Header -->
+  <div class="header">
+    <h1>🔄 NL2SQL Converter</h1>
+    <p>Ask questions in plain English — get SQL queries instantly</p>
+  </div>
+
+  <!-- Query input -->
+  <div class="card">
+    <div class="input-group">
+      <input id="queryInput" type="text"
+             placeholder="e.g. Show all employees with salary above 80000"
+             onkeypress="if(event.key==='Enter') convertAndExecute()"/>
+      <button class="btn btn-primary" onclick="convertOnly()">🔍 Convert</button>
+      <button class="btn btn-success" onclick="convertAndExecute()">▶️ Execute</button>
+    </div>
+
+    <!-- Pipeline indicator -->
+    <div class="pipeline">
+      <span class="step" id="s1">1 · Preprocess</span>
+      <span class="step" id="s2">2 · Classify Intent</span>
+      <span class="step" id="s3">3 · Extract Entities</span>
+      <span class="step" id="s4">4 · Build Query</span>
+      <span class="step" id="s5">5 · Validate</span>
+      <span class="step" id="s6">6 · Execute</span>
+    </div>
+  </div>
+
+  <!-- Loader -->
+  <div class="loader" id="loader">
+    <div class="spinner"></div>
+    <p>Processing your query…</p>
+  </div>
+
+  <!-- Results -->
+  <div class="results-grid" id="results" style="display:none;">
+
+    <!-- Generated SQL -->
+    <div class="card full">
+      <h3>📝 Generated SQL Query</h3>
+      <div class="sql-box" id="sqlBox"></div>
+    </div>
+
+    <!-- Intent -->
+    <div class="card" id="intentCard">
+      <h3>🎯 Intent Classification</h3>
+      <div id="intentBody"></div>
+    </div>
+
+    <!-- Entities -->
+    <div class="card" id="entityCard">
+      <h3>🔎 Extracted Entities</h3>
+      <div id="entityBody"></div>
+    </div>
+
+    <!-- Execution results -->
+    <div class="card full" id="execCard" style="display:none;">
+      <h3>📊 Query Results</h3>
+      <div id="execBody"></div>
+    </div>
+
+  </div>
+
+  <!-- Examples -->
+  <div class="card">
+    <h3>💡 Try an example</h3>
+    <div class="chips" id="chipsWrap"></div>
+  </div>
+
+</div><!-- /container -->
+
+<script>
+  /* ── Load examples ──────────────────────────────── */
+  fetch('/api/examples')
+    .then(r => r.json())
+    .then(data => {
+      const wrap = document.getElementById('chipsWrap');
+      data.examples.forEach(ex => {
+        const c = document.createElement('span');
+        c.className = 'chip';
+        c.textContent = ex;
+        c.onclick = () => {
+          document.getElementById('queryInput').value = ex;
+          convertAndExecute();
+        };
+        wrap.appendChild(c);
+      });
+    });
+
+  /* ── Helpers ────────────────────────────────────── */
+  function setLoading(on) {
+    document.getElementById('loader').style.display  = on ? 'block' : 'none';
+    document.getElementById('results').style.display = on ? 'none'  : 'grid';
+  }
+
+  function animateSteps(count) {
+    for (let i = 1; i <= 6; i++) {
+      const el = document.getElementById('s' + i);
+      el.className = 'step';
+      if (i <= count) setTimeout(() => el.classList.add('done'), i * 180);
+    }
+  }
+
+  /* ── Render helpers ─────────────────────────────── */
+  function renderSQL(data) {
+    document.getElementById('sqlBox').textContent = data.sql_query || '-- no query';
+  }
+
+  function renderIntent(data) {
+    const ic = (data.steps || {}).intent_classification || {};
+    const sub = ic.sub_intents || {};
+    const conf = ((ic.confidence || 0) * 100).toFixed(0);
+
+    const flags = Object.entries(sub)
+      .filter(([,v]) => v)
+      .map(([k]) => `<li>${k.replace('has_','')}</li>`)
+      .join('') || '<li>none</li>';
+
+    document.getElementById('intentBody').innerHTML = `
+      <p class="info-row"><strong>Type:</strong>${ic.primary_intent || 'N/A'}</p>
+      ${ic.aggregate_function
+        ? `<p class="info-row"><strong>Function:</strong>${ic.aggregate_function}</p>` : ''}
+      <p class="info-row"><strong>Confidence:</strong>${conf}%</p>
+      <div class="bar-wrap"><div class="bar-fill" style="width:${conf}%"></div></div>
+      <p class="info-row" style="margin-top:10px"><strong>Features:</strong></p>
+      <ul style="padding-left:18px;font-size:13px">${flags}</ul>
+    `;
+  }
+
+  function renderEntities(data) {
+    const ent = (data.steps || {}).entity_extraction || {};
+
+    const conds = (ent.conditions || [])
+      .map(c => `${c.column} ${c.operator} ${c.value}`).join(', ') || 'none';
+
+    const warns = (data.warnings || [])
+      .map(w => `<p class="warn">⚠️ ${w}</p>`).join('');
+
+    const errors = (data.errors || [])
+      .map(e => `<p style="color:#ff6b6b;font-size:13px">❌ ${e}</p>`).join('');
+
+    document.getElementById('entityBody').innerHTML = `
+      <p class="info-row"><strong>Tables:</strong>${(ent.tables||[]).join(', ')||'none'}</p>
+      <p class="info-row"><strong>Columns:</strong>
+        ${(ent.columns||[]).map(c=>c.column).join(', ')||'none'}</p>
+      <p class="info-row"><strong>Conditions:</strong>${conds}</p>
+      ${ent.ordering
+        ? `<p class="info-row"><strong>Order:</strong>
+             ${ent.ordering.column} ${ent.ordering.direction}</p>` : ''}
+      ${ent.grouping
+        ? `<p class="info-row"><strong>Group:</strong>${ent.grouping.column}</p>` : ''}
+      ${ent.limit
+        ? `<p class="info-row"><strong>Limit:</strong>${ent.limit}</p>` : ''}
+      ${warns}${errors}
+    `;
+  }
+
+  function renderExecution(exec) {
+    const card = document.getElementById('execCard');
+    const body = document.getElementById('execBody');
+
+    if (!exec) { card.style.display = 'none'; return; }
+    card.style.display = 'block';
+
+    if (!exec.success) {
+      body.innerHTML =
+        `<p style="color:#ff6b6b">Error: ${exec.error || 'unknown'}</p>`;
+      return;
+    }
+
+    if (!exec.rows || exec.rows.length === 0) {
+      body.innerHTML = '<p>No results found.</p>';
+      return;
+    }
+
+    const heads = exec.columns.map(c => `<th>${c}</th>`).join('');
+    const rows  = exec.rows.map(r =>
+      `<tr>${exec.columns.map(c => `<td>${r[c]??''}</td>`).join('')}</tr>`
+    ).join('');
+
+    body.innerHTML = `
+      <p style="color:#888;margin-bottom:8px">${exec.row_count} row(s) returned</p>
+      <div class="tbl-wrap">
+        <table class="data-table">
+          <thead><tr>${heads}</tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>`;
+  }
+
+  /* ── Main actions ───────────────────────────────── */
+  function convertOnly() {
+    const q = document.getElementById('queryInput').value.trim();
+    if (!q) return;
+
+    setLoading(true);
+    document.getElementById('execCard').style.display = 'none';
+
+    fetch('/api/convert', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({question: q})
+    })
+    .then(r => r.json())
+    .then(data => {
+      setLoading(false);
+      renderSQL(data);
+      renderIntent(data);
+      renderEntities(data);
+      animateSteps(5);
+    });
+  }
+
+  function convertAndExecute() {
+    const q = document.getElementById('queryInput').value.trim();
+    if (!q) return;
+
+    setLoading(true);
+
+    fetch('/api/execute', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({question: q})
+    })
+    .then(r => r.json())
+    .then(data => {
+      setLoading(false);
+      renderSQL(data);
+      renderIntent(data);
+      renderEntities(data);
+      renderExecution(data.execution);
+      animateSteps(6);
+    });
+  }
+</script>
+
+</body>
+</html>
